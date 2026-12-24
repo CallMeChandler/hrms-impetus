@@ -96,19 +96,30 @@ There are two ways to host it. Both serve the pages and the backend from the one
 
 ### Option A: Vercel with Neon (no server to manage)
 
-The database is the Neon project `aged-mode-85029989`. Files go to a private Vercel Blob store, because Vercel's own disk is wiped between requests.
+The database is the Neon project `aged-mode-85029989`. Files go to a private Vercel Blob store, because Vercel's own disk is wiped between requests. Neon and Vercel can belong to different accounts: the database addresses are copied into Vercel by hand.
 
-1. In Vercel, import the GitHub repository `CallMeChandler/hrms-impetus`. Vercel detects Next.js; keep the defaults.
-2. **Storage tab, Neon:** connect the existing Neon project's `production` branch. This sets `DATABASE_URL` (pooled, used by the app) and `DATABASE_URL_UNPOOLED` (direct, used for migrations at start-up).
-3. **Storage tab, Blob:** create a store with **private** access and connect it. This sets `BLOB_READ_WRITE_TOKEN`, and the app then stores files there automatically.
-4. **Settings, Environment Variables:** add `APP_URL`, `AUTH_SECRET`, `FILE_ENCRYPTION_KEY`, `CRON_SECRET`, `SMTP_*` and `MAIL_FROM` from `.env.example`. Generate new secrets; don't reuse the development ones.
-5. Deploy. The production database already has its tables, roles, both Superadmin accounts, the two offices and the 2026 and 2027 holidays. Later migrations run on the first request after a deploy.
-6. Sign in as a Superadmin and upload the stamp and signature in **Settings, Stamp and signature**. They aren't in the repository.
-7. Add your domain (for example `hr.impetus-research.com`) under **Settings, Domains**.
+1. **Neon:** copy the `production` branch's two connection strings (Neon console, **Connect**): pooled for `DATABASE_URL`, and with pooling off for `DATABASE_URL_UNPOOLED`.
+2. **Secrets:** generate new ones; don't reuse the development values.
+
+   ```bash
+   openssl rand -hex 32      # AUTH_SECRET
+   openssl rand -base64 32   # FILE_ENCRYPTION_KEY (keep a copy somewhere safe)
+   openssl rand -hex 24      # CRON_SECRET
+   ```
+
+3. **Vercel:** import the GitHub repository `CallMeChandler/hrms-impetus`, but don't deploy yet.
+4. **Storage, Create, Blob:** choose **private** access and connect it to the project. This sets `BLOB_READ_WRITE_TOKEN`, and the app then stores files there automatically.
+5. **Settings, Environment Variables:** add `DATABASE_URL`, `DATABASE_URL_UNPOOLED`, `AUTH_SECRET`, `FILE_ENCRYPTION_KEY`, `CRON_SECRET`, `APP_URL` (the Vercel address, or your domain), `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASSWORD` and `MAIL_FROM`.
+6. Deploy. The production database already has its tables, roles, both Superadmin accounts, the two offices and the 2026 and 2027 holidays. Later migrations run on the first request after a deploy.
+7. Sign in as a Superadmin and upload the stamp and signature in **Settings, Stamp and signature**. They aren't in the repository.
+8. Optional: add your domain (for example `hr.impetus-research.com`) under **Settings, Domains**, then update `APP_URL` and redeploy.
 
 What's different on Vercel:
 
-- **Background work** runs through Vercel Cron: `vercel.json` calls `/api/cron` every minute, and Vercel sends `CRON_SECRET` with each call. Per-minute cron needs the Pro plan. The Hobby plan allows one run a day (Vercel rejects the deployment otherwise; change the schedule in `vercel.json` to `0 3 * * *`), and Hobby is for non-commercial use only. Email that's due straight away (sign-in codes, published salary slips, notices) is sent as soon as the action finishes, without waiting for cron.
+- **Background work.** `vercel.json` has Vercel Cron call `/api/cron` once a day at 00:30 UTC (06:00 in India), which fits the Hobby plan. Vercel sends `CRON_SECRET` with the call. That daily run sends birthday, anniversary and holiday notices and tidies old sign-in data.
+- **Email that's due straight away** (sign-in codes, published salary slips, notices) is sent as soon as the action finishes, without waiting for cron.
+- **Email scheduled for later** (salary slips set to go out on a date, scheduled announcements) needs a call to `/api/cron` more often than once a day. Either point a free scheduler such as cron-job.org at it every 5 to 15 minutes, with the header `Authorization: Bearer <CRON_SECRET>`, or, on the Pro plan, change the schedule in `vercel.json` to `* * * * *`.
+- **Plan.** Vercel's Hobby plan is meant for non-commercial use. A company portal may need Pro.
 - **Uploads are limited to 4 MB**, because Vercel refuses larger request bodies. Elsewhere the limit is 15 MB.
 - **Back up** the Neon database (Neon keeps point-in-time history; take a regular `pg_dump` as well), the Blob store, and `FILE_ENCRYPTION_KEY`.
 
