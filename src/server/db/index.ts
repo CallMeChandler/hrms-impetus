@@ -25,16 +25,19 @@ async function connect(): Promise<DB> {
       ? new Pool({ connectionString: DATABASE_URL, max: 3, idleTimeoutMillis: 5_000 })
       : new Pool({ connectionString: DATABASE_URL, max: 10 });
     const db = drizzle(pool, { schema });
-    // Apply pending migrations on boot. A session-level advisory lock keeps several instances
-    // starting at once from racing each other.
+    // Apply pending migrations on boot, over a direct connection: a pooled (PgBouncer) connection
+    // can run the lock and unlock on different server sessions and leave the lock held. The
+    // session-level advisory lock keeps several instances starting at once from racing each other.
+    const { Client } = await import("pg");
     const { migrate } = await import("drizzle-orm/node-postgres/migrator");
-    const client = await pool.connect();
+    const direct = new Client({ connectionString: process.env.DATABASE_URL_UNPOOLED || DATABASE_URL });
+    await direct.connect();
     try {
-      await client.query("select pg_advisory_lock(724500)");
-      await migrate(db, { migrationsFolder: MIGRATIONS_DIR });
+      await direct.query("select pg_advisory_lock(724500)");
+      await migrate(drizzle(direct, { schema }), { migrationsFolder: MIGRATIONS_DIR });
     } finally {
-      await client.query("select pg_advisory_unlock(724500)").catch(() => undefined);
-      client.release();
+      await direct.query("select pg_advisory_unlock(724500)").catch(() => undefined);
+      await direct.end().catch(() => undefined);
     }
     holder.close = () => pool.end();
     return db as unknown as DB;

@@ -99,13 +99,11 @@ There are two ways to host it. Both serve the pages and the backend from the one
 The database is the Neon project `aged-mode-85029989`. Files go to a private Vercel Blob store, because Vercel's own disk is wiped between requests.
 
 1. In Vercel, import the GitHub repository `CallMeChandler/hrms-impetus`. Vercel detects Next.js; keep the defaults.
-2. **Storage tab, Neon:** connect the existing Neon project. This sets `DATABASE_URL`. Use the pooled connection string (the host contains `-pooler`).
+2. **Storage tab, Neon:** connect the existing Neon project's `production` branch. This sets `DATABASE_URL` (pooled, used by the app) and `DATABASE_URL_UNPOOLED` (direct, used for migrations at start-up).
 3. **Storage tab, Blob:** create a store with **private** access and connect it. This sets `BLOB_READ_WRITE_TOKEN`, and the app then stores files there automatically.
 4. **Settings, Environment Variables:** add `APP_URL`, `AUTH_SECRET`, `FILE_ENCRYPTION_KEY`, `CRON_SECRET`, `SMTP_*` and `MAIL_FROM` from `.env.example`. Generate new secrets; don't reuse the development ones.
-5. Deploy. The tables are created on the first request.
-6. Sign in as a Superadmin and upload the two things that aren't in the repository:
-   - the stamp and signature, in **Settings, Stamp and signature**;
-   - `LIST OF HOLIDAYS _2027.xlsx`, in **Holidays, Import**.
+5. Deploy. The production database already has its tables, roles, both Superadmin accounts, the two offices and the 2026 and 2027 holidays. Later migrations run on the first request after a deploy.
+6. Sign in as a Superadmin and upload the stamp and signature in **Settings, Stamp and signature**. They aren't in the repository.
 7. Add your domain (for example `hr.impetus-research.com`) under **Settings, Domains**.
 
 What's different on Vercel:
@@ -113,6 +111,8 @@ What's different on Vercel:
 - **Background work** runs through Vercel Cron: `vercel.json` calls `/api/cron` every minute, and Vercel sends `CRON_SECRET` with each call. Per-minute cron needs the Pro plan. The Hobby plan allows one run a day (Vercel rejects the deployment otherwise; change the schedule in `vercel.json` to `0 3 * * *`), and Hobby is for non-commercial use only. Email that's due straight away (sign-in codes, published salary slips, notices) is sent as soon as the action finishes, without waiting for cron.
 - **Uploads are limited to 4 MB**, because Vercel refuses larger request bodies. Elsewhere the limit is 15 MB.
 - **Back up** the Neon database (Neon keeps point-in-time history; take a regular `pg_dump` as well), the Blob store, and `FILE_ENCRYPTION_KEY`.
+
+The repository is linked to Neon with `neon init` (see `neon.ts`; the local link lives in the git-ignored `.neon` file). Local development keeps using the embedded database in `./.data`, so it never touches production: `DATABASE_URL` stays empty in `.env.local`, and the production addresses are kept there as `NEON_PRODUCTION_DATABASE_URL` and `NEON_PRODUCTION_DATABASE_URL_UNPOOLED`. `neon env pull` writes `DATABASE_URL` again, so empty it afterwards.
 
 ### Option B: a server with a persistent disk
 
