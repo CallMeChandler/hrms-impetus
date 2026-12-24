@@ -18,12 +18,22 @@ const csp = [
 
 const nextConfig: NextConfig = {
   reactCompiler: true,
+  env: {
+    // Vercel refuses request bodies over 4.5 MB, so uploads are capped at 4 MB there.
+    NEXT_PUBLIC_MAX_UPLOAD_MB: process.env.VERCEL ? "4" : "15",
+  },
   poweredByHeader: false,
   // Node-only packages that must not be bundled.
   serverExternalPackages: ["@electric-sql/pglite", "tesseract.js", "@tesseract.js-data/eng", "exceljs", "nodemailer", "pg", "unpdf"],
-  // Runtime files read from disk (fonts for PDFs, migrations, logo for emails).
+  // Runtime files read from disk: fonts and logo for PDFs and email, and the migrations. The OCR
+  // engine loads its worker, WASM and English model by path, so they ship only with the expense pages.
   outputFileTracingIncludes: {
-    "/**": ["./assets/**/*", "./drizzle/**/*", "./node_modules/@tesseract.js-data/eng/**/*"],
+    "/**": ["./assets/**/*", "./drizzle/**/*"],
+    "/expenses/**": [
+      "./node_modules/tesseract.js/src/**/*",
+      "./node_modules/tesseract.js-core/*.{js,wasm}",
+      "./node_modules/@tesseract.js-data/eng/**/*",
+    ],
   },
   experimental: {
     serverActions: { bodySizeLimit: "2mb" },

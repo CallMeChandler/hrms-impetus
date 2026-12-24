@@ -9,11 +9,60 @@ import { decryptBuffer, encryptBuffer, sha256Hex } from "./crypto";
 import { env } from "../env";
 
 /**
- * Private file storage. Files are encrypted at rest (AES-256-GCM) and written outside the public
- * folder. They are only ever served through authorised route handlers.
+ * Private file storage. Files are encrypted at rest (AES-256-GCM) before they leave this process
+ * and are only ever served through authorised route handlers.
+ *
+ * Two places can hold them:
+ * - "local": a folder on a persistent disk (STORAGE_DIR). For a VPS or a host with a volume.
+ * - "blob": a private Vercel Blob store. Needed on Vercel, where the disk is wiped between requests.
+ *   The store only ever sees ciphertext, and private blobs can't be opened without the store token.
  */
 function root() {
   return path.resolve(env().STORAGE_DIR);
+}
+
+export function storageDriver(): "local" | "blob" {
+  const e = env();
+  if (e.STORAGE_DRIVER) return e.STORAGE_DRIVER;
+  return process.env.BLOB_READ_WRITE_TOKEN || process.env.BLOB_STORE_ID ? "blob" : "local";
+}
+
+/** Fails loudly instead of writing files to a disk that will be wiped. */
+function assertDurable() {
+  if (process.env.VERCEL && storageDriver() === "local") {
+    throw new Error(
+      "File storage isn't set up: on Vercel, connect a private Blob store to the project so BLOB_READ_WRITE_TOKEN is set.",
+    );
+  }
+}
+
+async function putObject(key: string, body: Buffer) {
+  assertDurable();
+  if (storageDriver() === "blob") {
+    const { put } = await import("@vercel/blob");
+    await put(key, body, {
+      access: "private",
+      addRandomSuffix: false,
+      contentType: "application/octet-stream",
+      cacheControlMaxAge: 60,
+    });
+    return;
+  }
+  const full = path.join(root(), key);
+  await mkdir(path.dirname(full), { recursive: true });
+  await writeFile(full, body, { mode: 0o600 });
+}
+
+async function getObject(key: string): Promise<Buffer | null> {
+  if (storageDriver() === "blob") {
+    const { get } = await import("@vercel/blob");
+    const res = await get(key, { access: "private", useCache: false });
+    if (!res || res.statusCode !== 200) return null;
+    return Buffer.from(await new Response(res.stream).arrayBuffer());
+  }
+  const full = path.join(root(), key);
+  if (!full.startsWith(root() + path.sep)) return null;
+  return readFile(full);
 }
 
 export const ALLOWED_UPLOADS: Record<string, string[]> = {
@@ -44,7 +93,9 @@ export const ALLOWED_UPLOADS: Record<string, string[]> = {
   ],
 };
 
-export const MAX_UPLOAD_BYTES = 15 * 1024 * 1024;
+/** Vercel rejects request bodies over 4.5 MB, so uploads are capped lower there. */
+export const MAX_UPLOAD_MB = process.env.VERCEL ? 4 : 15;
+export const MAX_UPLOAD_BYTES = MAX_UPLOAD_MB * 1024 * 1024;
 
 /** Check magic bytes so a renamed executable can't pose as a PDF or image. */
 export function sniffMime(buf: Buffer, declared: string): string | null {
@@ -80,9 +131,7 @@ export async function storeFile(
   input: { data: Buffer; originalName: string; mimeType: string; category: string; uploadedBy: string | null },
 ) {
   const key = `${input.category}/${new Date().getFullYear()}/${randomUUID()}.bin`;
-  const full = path.join(root(), key);
-  await mkdir(path.dirname(full), { recursive: true });
-  await writeFile(full, encryptBuffer(input.data), { mode: 0o600 });
+  await putObject(key, encryptBuffer(input.data));
   const [row] = await tx
     .insert(files)
     .values({
@@ -101,8 +150,7 @@ export async function storeFile(
 export async function readStoredFile(tx: Tx, fileId: string) {
   const row = await tx.query.files.findFirst({ where: eq(files.id, fileId) });
   if (!row) return null;
-  const full = path.join(root(), row.storageKey);
-  if (!full.startsWith(root() + path.sep)) return null;
-  const blob = await readFile(full);
+  const blob = await getObject(row.storageKey);
+  if (!blob) return null;
   return { file: row, data: decryptBuffer(blob) };
 }

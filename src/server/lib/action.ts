@@ -1,5 +1,6 @@
 import "server-only";
 import { z } from "zod";
+import { after } from "next/server";
 import { getDb, type DB } from "../db";
 import { AuthError, StepUpRequired, type Ctx } from "../auth/context";
 import { getContext } from "../auth/session";
@@ -42,6 +43,15 @@ export function action<S extends z.ZodType, T>(
       const input = schema.parse(raw);
       const db = await getDb();
       const out = await fn(ctx, input, db);
+      // Serverless hosting has no background timer, so email that is due now (sign-up notices,
+      // published salary slips) goes out once the response has been sent. Scheduled email waits
+      // for the cron call.
+      if (process.env.VERCEL || process.env.DISABLE_BACKGROUND_WORKER === "true") {
+        after(async () => {
+          const { processMailQueue } = await import("../jobs");
+          await processMailQueue(db).catch((e) => console.error("[mail] send after action failed:", e instanceof Error ? e.message : e));
+        });
+      }
       if (out && typeof out === "object" && "message" in (out as object) && "data" in (out as object)) {
         const o = out as { data: T; message: string };
         return { ok: true, data: o.data, message: o.message };

@@ -17,7 +17,7 @@ import {
   tickets,
 } from "../db/schema";
 import { AuthError, can, isSelf, type Ctx } from "../auth/context";
-import { ALLOWED_UPLOADS, MAX_UPLOAD_BYTES, readStoredFile, sniffMime, storeFile } from "../lib/storage";
+import { ALLOWED_UPLOADS, MAX_UPLOAD_BYTES, MAX_UPLOAD_MB, readStoredFile, sniffMime, storeFile } from "../lib/storage";
 import { UserError } from "../lib/errors";
 import { canAccessTicket } from "./helpdesk-access";
 import { inAudience } from "@/lib/audience";
@@ -121,7 +121,7 @@ export async function uploadFile(ctx: Ctx, db: Tx, input: { data: Buffer; name: 
   const allowed = ALLOWED_UPLOADS[input.category];
   if (!allowed || input.category === "official_asset") throw new UserError("This kind of upload isn't allowed.");
   if (input.data.length === 0) throw new UserError("The file is empty.");
-  if (input.data.length > MAX_UPLOAD_BYTES) throw new UserError("Files must be smaller than 15 MB.");
+  if (input.data.length > MAX_UPLOAD_BYTES) throw new UserError(`Files must be smaller than ${MAX_UPLOAD_MB} MB.`);
   const mime = sniffMime(input.data, input.declaredType);
   if (!mime || !allowed.includes(mime)) {
     throw new UserError("This file type isn't supported here. Use a PDF or an image (JPG or PNG).");

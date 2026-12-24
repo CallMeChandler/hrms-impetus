@@ -1,5 +1,6 @@
 import "server-only";
 import { createRequire } from "node:module";
+import os from "node:os";
 import path from "node:path";
 import { mkdir } from "node:fs/promises";
 import { parseReceiptText, type ReceiptFields } from "./receipt-parser";
@@ -18,7 +19,8 @@ const require_ = createRequire(import.meta.url);
 async function recognizeImage(data: Buffer): Promise<{ text: string; confidence: number }> {
   const { createWorker } = await import("tesseract.js");
   const lang = require_("@tesseract.js-data/eng") as { langPath: string; gzip: boolean };
-  const cachePath = path.resolve(env().STORAGE_DIR, ".ocr-cache");
+  // Only the read-only disk and /tmp exist on Vercel.
+  const cachePath = process.env.VERCEL ? path.join(os.tmpdir(), "ocr-cache") : path.resolve(env().STORAGE_DIR, ".ocr-cache");
   await mkdir(cachePath, { recursive: true });
   const worker = await createWorker("eng", 1, { langPath: lang.langPath, gzip: lang.gzip, cachePath, logger: () => {} });
   try {

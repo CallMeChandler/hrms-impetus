@@ -6,7 +6,14 @@ import { cn } from "@/lib/utils";
 
 export type Uploaded = { id: string; name: string; size: number; mimeType: string; sha256?: string };
 
+/** Set at build time in next.config.ts: 4 MB on Vercel (its request limit), 15 MB elsewhere. */
+const MAX_UPLOAD_MB = Number(process.env.NEXT_PUBLIC_MAX_UPLOAD_MB || 15);
+
 export async function uploadOne(file: File, category: string): Promise<Uploaded | null> {
+  if (file.size > MAX_UPLOAD_MB * 1024 * 1024) {
+    toast.error(`${file.name} is ${formatSize(file.size)}. Files must be smaller than ${MAX_UPLOAD_MB} MB.`);
+    return null;
+  }
   const fd = new FormData();
   fd.append("file", file);
   fd.append("category", category);
@@ -149,7 +156,7 @@ export function FileUpload({
                   </button>
                 )}
               </div>
-              <p className="text-[12px] text-ink-500">{hint ?? "or drop it here. PDF, JPG or PNG up to 15 MB."}</p>
+              <p className="text-[12px] text-ink-500">{hint ?? `or drop it here. PDF, JPG or PNG up to ${MAX_UPLOAD_MB} MB.`}</p>
             </>
           )}
         </div>

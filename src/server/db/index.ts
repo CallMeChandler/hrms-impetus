@@ -20,7 +20,10 @@ async function connect(): Promise<DB> {
   if (DATABASE_URL) {
     const { Pool } = await import("pg");
     const { drizzle } = await import("drizzle-orm/node-postgres");
-    const pool = new Pool({ connectionString: DATABASE_URL, max: 10 });
+    // Serverless instances each hold their own pool, so keep it small there.
+    const pool = process.env.VERCEL
+      ? new Pool({ connectionString: DATABASE_URL, max: 3, idleTimeoutMillis: 5_000 })
+      : new Pool({ connectionString: DATABASE_URL, max: 10 });
     const db = drizzle(pool, { schema });
     // Apply pending migrations on boot. A session-level advisory lock keeps several instances
     // starting at once from racing each other.
@@ -35,6 +38,9 @@ async function connect(): Promise<DB> {
     }
     holder.close = () => pool.end();
     return db as unknown as DB;
+  }
+  if (process.env.VERCEL) {
+    throw new Error("DATABASE_URL isn't set. On Vercel, connect the Neon database to the project.");
   }
   // Embedded Postgres (PGlite) for local development: no database server required.
   const { PGlite } = await import("@electric-sql/pglite");

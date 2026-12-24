@@ -109,7 +109,7 @@ The status of each part of the specification, followed by known limits and the p
 - **Statutory payroll.** No PF, ESI, TDS or professional tax calculations, as the specification asked. HR enters the amounts and the portal does the arithmetic.
 - **Digital signatures.** Documents carry graphical stamp and signature images, not cryptographic (DSC or PKI) signatures.
 - **Multi-stage approvals.** Approvals are single-stage. A reporting manager can optionally approve leave.
-- **File storage on serverless hosts.** Files are kept on local disk. Hosting on Vercel or similar would need S3-compatible storage added.
+- **Vercel limits.** On Vercel, files go to a private Blob store and uploads are capped at 4 MB (Vercel's request limit). Scheduled email depends on Vercel Cron, which runs every minute only on the Pro plan.
 - **Virus scanning of uploads.** Uploads are type-checked by content, size-limited and encrypted, but not scanned.
 
 ## Points to confirm with Impetus Research

@@ -1,11 +1,13 @@
 /**
  * Starts the in-process background worker (queued email, scheduled announcements, daily notices)
- * when the Node.js server boots. Set DISABLE_BACKGROUND_WORKER=true on platforms where an external
- * scheduler calls /api/cron instead (for example serverless hosting).
+ * when the Node.js server boots. It is skipped on Vercel, and wherever DISABLE_BACKGROUND_WORKER=true,
+ * because an external scheduler calls /api/cron there instead.
  */
 export async function register() {
   if (process.env.NEXT_RUNTIME !== "nodejs") return;
   if (process.env.DISABLE_BACKGROUND_WORKER === "true") return;
+  // Vercel runs code only while a request is open; Vercel Cron calls /api/cron instead (vercel.json).
+  if (process.env.VERCEL) return;
   if (process.env.NEXT_PHASE === "phase-production-build") return;
   const g = globalThis as unknown as { __irWorker?: NodeJS.Timeout };
   if (g.__irWorker) return;

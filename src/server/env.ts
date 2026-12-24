@@ -12,6 +12,8 @@ const schema = z.object({
   }),
   CRON_SECRET: z.string().optional().default(""),
   STORAGE_DIR: z.string().default("./storage"),
+  /** "local" (STORAGE_DIR on disk) or "blob" (private Vercel Blob). Empty: blob when a Blob token is set. */
+  STORAGE_DRIVER: z.preprocess((v) => (v === "" ? undefined : v), z.enum(["local", "blob"]).optional()),
   SMTP_HOST: z.string().optional().default(""),
   SMTP_PORT: z.coerce.number().default(465),
   SMTP_SECURE: z

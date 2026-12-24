@@ -92,7 +92,31 @@ The stamp and signature are graphical images placed on the PDF, like a scanned s
 
 ## Deploying
 
-The app needs a long-running Node.js process with a persistent disk. A small VPS, Railway, Render or Fly.io with a volume all work. A serverless-only host such as Vercel won't keep the encrypted files, because its disk isn't persistent.
+There are two ways to host it. Both serve the pages and the backend from the one Next.js app.
+
+### Option A: Vercel with Neon (no server to manage)
+
+The database is the Neon project `aged-mode-85029989`. Files go to a private Vercel Blob store, because Vercel's own disk is wiped between requests.
+
+1. In Vercel, import the GitHub repository `CallMeChandler/hrms-impetus`. Vercel detects Next.js; keep the defaults.
+2. **Storage tab, Neon:** connect the existing Neon project. This sets `DATABASE_URL`. Use the pooled connection string (the host contains `-pooler`).
+3. **Storage tab, Blob:** create a store with **private** access and connect it. This sets `BLOB_READ_WRITE_TOKEN`, and the app then stores files there automatically.
+4. **Settings, Environment Variables:** add `APP_URL`, `AUTH_SECRET`, `FILE_ENCRYPTION_KEY`, `CRON_SECRET`, `SMTP_*` and `MAIL_FROM` from `.env.example`. Generate new secrets; don't reuse the development ones.
+5. Deploy. The tables are created on the first request.
+6. Sign in as a Superadmin and upload the two things that aren't in the repository:
+   - the stamp and signature, in **Settings, Stamp and signature**;
+   - `LIST OF HOLIDAYS _2027.xlsx`, in **Holidays, Import**.
+7. Add your domain (for example `hr.impetus-research.com`) under **Settings, Domains**.
+
+What's different on Vercel:
+
+- **Background work** runs through Vercel Cron: `vercel.json` calls `/api/cron` every minute, and Vercel sends `CRON_SECRET` with each call. Per-minute cron needs the Pro plan. The Hobby plan allows one run a day (Vercel rejects the deployment otherwise; change the schedule in `vercel.json` to `0 3 * * *`), and Hobby is for non-commercial use only. Email that's due straight away (sign-in codes, published salary slips, notices) is sent as soon as the action finishes, without waiting for cron.
+- **Uploads are limited to 4 MB**, because Vercel refuses larger request bodies. Elsewhere the limit is 15 MB.
+- **Back up** the Neon database (Neon keeps point-in-time history; take a regular `pg_dump` as well), the Blob store, and `FILE_ENCRYPTION_KEY`.
+
+### Option B: a server with a persistent disk
+
+A small VPS, Railway, Render or Fly.io with a volume all work.
 
 1. Create a PostgreSQL database and set `DATABASE_URL`.
 2. Set the other variables from `.env.example`. Generate new `AUTH_SECRET`, `FILE_ENCRYPTION_KEY` and `CRON_SECRET` values for production; don't reuse the development ones.
@@ -113,7 +137,7 @@ Migrations run automatically on start. On PostgreSQL they take an advisory lock,
 
 ### Background work
 
-By default the server runs its own timer every minute. It sends queued email, publishes scheduled announcements, and each day sends birthday and anniversary notices and holiday reminders three days ahead. On a platform that can't keep a timer alive, set `DISABLE_BACKGROUND_WORKER=true` and call the endpoint every minute:
+On a server (option B) the app runs its own timer every minute. It sends queued email, publishes scheduled announcements, and each day sends birthday and anniversary notices and holiday reminders three days ahead. On a platform that can't keep a timer alive, set `DISABLE_BACKGROUND_WORKER=true` and call the endpoint every minute:
 
 ```bash
 curl -fsS -H "Authorization: Bearer $CRON_SECRET" https://hr.impetus-research.com/api/cron
