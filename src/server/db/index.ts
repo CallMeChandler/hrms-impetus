@@ -1,0 +1,80 @@
+import "server-only";
+import path from "node:path";
+import { mkdirSync } from "node:fs";
+import type { PgDatabase, PgQueryResultHKT } from "drizzle-orm/pg-core";
+import * as schema from "./schema";
+import { env } from "../env";
+
+export type DB = PgDatabase<PgQueryResultHKT, typeof schema>;
+/** A database handle or an open transaction (both expose the same query API). */
+export type Tx = Parameters<Parameters<DB["transaction"]>[0]>[0] | DB;
+
+type Holder = { db?: DB; ready?: Promise<DB>; close?: () => Promise<void> };
+const g = globalThis as unknown as { __irDb?: Holder };
+const holder: Holder = (g.__irDb ??= {});
+
+const MIGRATIONS_DIR = path.join(process.cwd(), "drizzle");
+
+async function connect(): Promise<DB> {
+  const { DATABASE_URL, PGLITE_DIR } = env();
+  if (DATABASE_URL) {
+    const { Pool } = await import("pg");
+    const { drizzle } = await import("drizzle-orm/node-postgres");
+    const pool = new Pool({ connectionString: DATABASE_URL, max: 10 });
+    const db = drizzle(pool, { schema });
+    // Apply pending migrations on boot. A session-level advisory lock keeps several instances
+    // starting at once from racing each other.
+    const { migrate } = await import("drizzle-orm/node-postgres/migrator");
+    const client = await pool.connect();
+    try {
+      await client.query("select pg_advisory_lock(724500)");
+      await migrate(db, { migrationsFolder: MIGRATIONS_DIR });
+    } finally {
+      await client.query("select pg_advisory_unlock(724500)").catch(() => undefined);
+      client.release();
+    }
+    holder.close = () => pool.end();
+    return db as unknown as DB;
+  }
+  // Embedded Postgres (PGlite) for local development: no database server required.
+  const { PGlite } = await import("@electric-sql/pglite");
+  const { drizzle } = await import("drizzle-orm/pglite");
+  const { migrate } = await import("drizzle-orm/pglite/migrator");
+  const dir = path.resolve(PGLITE_DIR);
+  mkdirSync(dir, { recursive: true });
+  const client = new PGlite(dir);
+  const db = drizzle(client, { schema });
+  await migrate(db, { migrationsFolder: MIGRATIONS_DIR });
+  holder.close = () => client.close();
+  return db as unknown as DB;
+}
+
+/** Returns the shared database handle, connecting (and bootstrapping) on first use. */
+export async function getDb(): Promise<DB> {
+  if (holder.db) return holder.db;
+  holder.ready ??= (async () => {
+    const db = await connect();
+    const { bootstrap } = await import("./bootstrap");
+    await bootstrap(db);
+    holder.db = db;
+    return db;
+  })().catch((err) => {
+    holder.ready = undefined;
+    throw err;
+  });
+  return holder.ready;
+}
+
+/** For tests: inject a database handle. */
+export function setDbForTesting(db: DB) {
+  holder.db = db;
+  holder.ready = Promise.resolve(db);
+}
+
+export async function closeDb() {
+  await holder.close?.();
+  holder.db = undefined;
+  holder.ready = undefined;
+}
+
+export { schema };
